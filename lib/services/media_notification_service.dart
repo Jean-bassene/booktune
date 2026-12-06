@@ -16,20 +16,17 @@ class NotificationService {
 
   static Future<void> initialize() async {
     // Configuration Android
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
 
     // Configuration iOS (si nécessaire plus tard)
     const iosSettings = DarwinInitializationSettings();
 
-    // Initialisation
+    // Initialisation - une seule callback pour les deux state (foreground + background)
     await _localNotifications.initialize(
-      InitializationSettings(
-        android: androidSettings,
-        iOS: iosSettings,
-      ),
-      onDidReceiveNotificationResponse: _handleNotificationTap,
-      onDidReceiveBackgroundNotificationResponse: _handleNotificationAction,
+      InitializationSettings(android: androidSettings, iOS: iosSettings),
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
     );
 
     // Créer les canaux de notification
@@ -37,9 +34,10 @@ class NotificationService {
   }
 
   static Future<void> _createNotificationChannels() async {
-    final androidPlugin =
-        _localNotifications.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final androidPlugin = _localNotifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
 
     if (androidPlugin != null) {
       // Canal pour les notifications de lecture
@@ -75,6 +73,16 @@ class NotificationService {
     final title = chapterTitle ?? audiobook.title;
     final subtitle = 'par ${audiobook.author}';
 
+    // Préparer la couverture si disponible
+    final bigPictureStyleInformation = audiobook.coverArtPath != null
+        ? BigPictureStyleInformation(
+            FilePathAndroidBitmap(audiobook.coverArtPath!),
+            largeIcon: FilePathAndroidBitmap(audiobook.coverArtPath!),
+            contentTitle: title,
+            summaryText: subtitle,
+          )
+        : null;
+
     final androidDetails = AndroidNotificationDetails(
       'booktune_playback',
       'Lecture audio BookTune',
@@ -87,13 +95,23 @@ class NotificationService {
       showProgress: true,
       maxProgress: 100,
       progress: 0, // Sera mis à jour séparément
+      styleInformation: bigPictureStyleInformation,
       actions: [
         AndroidNotificationAction(
           isPlaying ? 'pause' : 'play',
           isPlaying ? 'Pause' : 'Play',
+          showsUserInterface: false,
         ),
-        const AndroidNotificationAction('next', 'Suivant'),
-        const AndroidNotificationAction('stop', 'Stop'),
+        const AndroidNotificationAction(
+          'next',
+          'Suivant',
+          showsUserInterface: false,
+        ),
+        const AndroidNotificationAction(
+          'stop',
+          'Stop',
+          showsUserInterface: false,
+        ),
       ],
     );
 
@@ -115,6 +133,7 @@ class NotificationService {
     final title = chapterTitle;
     final subtitle = 'par ${book.author} • LibriVox';
 
+    // Support pour couverture depuis URL LibriVox
     final androidDetails = AndroidNotificationDetails(
       'booktune_playback',
       'Lecture audio BookTune',
@@ -128,9 +147,18 @@ class NotificationService {
         AndroidNotificationAction(
           isPlaying ? 'pause' : 'play',
           isPlaying ? 'Pause' : 'Play',
+          showsUserInterface: false,
         ),
-        const AndroidNotificationAction('next', 'Chapitre suivant'),
-        const AndroidNotificationAction('stop', 'Stop'),
+        const AndroidNotificationAction(
+          'next',
+          'Chapitre suivant',
+          showsUserInterface: false,
+        ),
+        const AndroidNotificationAction(
+          'stop',
+          'Stop',
+          showsUserInterface: false,
+        ),
       ],
     );
 
@@ -171,45 +199,60 @@ class NotificationService {
     await _localNotifications.cancel(_currentNotificationId);
   }
 
-  static void _handleNotificationTap(NotificationResponse response) async {
-    // Gestion du tap sur la notification (ouvre l'app)
-    // response.actionId sera null pour un tap simple
-    print('Notification tap: ${response.actionId}');
+  /// Callback UNIQUE pour les taps et actions de notification (foreground + background)
+  /// IMPORTANT: Ne doit PAS être async - c'est une callback synchrone
+  static void _handleNotificationResponse(NotificationResponse response) {
+    // Déleguer le traitement à une méthode async
+    _handleNotificationActionAsync(response.actionId);
   }
 
-  static void _handleNotificationAction(NotificationResponse response) async {
-    final actionId = response.actionId;
-    print('🔥 Notification action triggered: $actionId');
+  /// Traite les actions de notification de manière asynchrone
+  static Future<void> _handleNotificationActionAsync(String? actionId) async {
+    // Si pas d'actionId, c'est un tap simple sur la notification - on ne fait rien
+    if (actionId == null) {
+      return;
+    }
 
+    // DEBUG: Log tous les clics
+    print('🔔 Notification action reçue: $actionId');
+    print('🔔 PlayerProvider disponible: ${_playerProvider != null}');
+
+    // Si PlayerProvider pas disponible, on abandonne
     if (_playerProvider == null) {
-      print('❌ PlayerProvider not set for notification actions');
+      print('❌ PlayerProvider est null - impossible d\'exécuter l\'action');
       return;
     }
 
     try {
+      print('🔔 Exécution action: $actionId');
       switch (actionId) {
         case 'play':
-          print('▶️ Action: Play');
-          await _playerProvider?.togglePlayPause();
-          break;
         case 'pause':
-          print('⏸️ Action: Pause');
-          await _playerProvider?.togglePlayPause();
+          // Toggle entre play et pause
+          print('▶️ Appel togglePlayPause()');
+          await _playerProvider!.togglePlayPause();
+          print('✅ togglePlayPause() complété');
           break;
         case 'next':
-          print('⏭️ Action: Next chapter');
-          await _playerProvider?.playNextChapter();
+          // Chapitre suivant
+          print('⏭️ Appel playNextChapter()');
+          await _playerProvider!.playNextChapter();
+          print('✅ playNextChapter() complété');
           break;
         case 'stop':
-          print('⏹️ Action: Stop');
-          await _playerProvider?.togglePlayPause();
+          // Arrêter et masquer la notification
+          print('⏹️ Appel togglePlayPause() pour arrêter');
+          await _playerProvider!.togglePlayPause();
+          await Future.delayed(const Duration(milliseconds: 100));
           await hidePlaybackNotification();
+          print('✅ Stop complété');
           break;
-        default:
-          print('❓ Unknown action: $actionId');
       }
+      print('✅ Action $actionId exécutée avec succès');
     } catch (e) {
-      print('❌ Error handling notification action: $e');
+      // Log l'erreur au lieu de la silence ignorer
+      print('❌ ERREUR lors de l\'exécution de l\'action $actionId: $e');
+      print('❌ Stack trace: ${StackTrace.current}');
     }
   }
 

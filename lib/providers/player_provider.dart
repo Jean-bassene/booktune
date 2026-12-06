@@ -18,7 +18,7 @@ class PlayerProvider with ChangeNotifier {
 
   Audiobook? _currentAudiobook;
   LibrivoxBook?
-      _currentLibrivoxBook; // To store the currently playing LibriVox book
+  _currentLibrivoxBook; // To store the currently playing LibriVox book
   int _currentLibrivoxChapterIndex = -1; // To track the current chapter index
   AmbientMusic? _currentAmbientMusic;
 
@@ -139,14 +139,15 @@ class PlayerProvider with ChangeNotifier {
     });
 
     // Écouter la fin de la lecture pour passer au chapitre suivant
-    _playerCompletedSubscription =
-        _audioService.playbackCompletedStream.listen((completed) {
-      if (completed && _currentLibrivoxBook != null) {
-        debugPrint('Chapitre terminé, passage au suivant...');
-        _saveChapterProgress(); // Sauvegarder progression avant de changer
-        playNextChapter();
-      }
-    });
+    _playerCompletedSubscription = _audioService.playbackCompletedStream.listen(
+      (completed) {
+        if (completed && _currentLibrivoxBook != null) {
+          debugPrint('Chapitre terminé, passage au suivant...');
+          _saveChapterProgress(); // Sauvegarder progression avant de changer
+          playNextChapter();
+        }
+      },
+    );
   }
 
   /// Charge et joue un livre audio
@@ -178,7 +179,9 @@ class PlayerProvider with ChangeNotifier {
 
   /// Charge et joue un chapitre d'un livre LibriVox
   Future<void> loadAndPlayLibrivoxChapter(
-      LibrivoxBook book, LibrivoxChapter chapter) async {
+    LibrivoxBook book,
+    LibrivoxChapter chapter,
+  ) async {
     _currentLibrivoxBook = book;
     _currentLibrivoxChapterIndex = book.chapters.indexOf(chapter);
     if (_currentLibrivoxChapterIndex == -1) {
@@ -199,8 +202,9 @@ class PlayerProvider with ChangeNotifier {
   }
 
   /// Helper to load and play the chapter at _currentLibrivoxChapterIndex
-  Future<void> _loadAndPlayLibrivoxChapterAtIndex(
-      {Duration? resumePosition}) async {
+  Future<void> _loadAndPlayLibrivoxChapterAtIndex({
+    Duration? resumePosition,
+  }) async {
     if (_currentLibrivoxBook == null ||
         _currentLibrivoxChapterIndex == -1 ||
         _currentLibrivoxChapterIndex >= _currentLibrivoxBook!.chapters.length) {
@@ -225,7 +229,8 @@ class PlayerProvider with ChangeNotifier {
     if (resumePosition != null && resumePosition.inSeconds > 0) {
       await _audioService.seek(resumePosition);
       LoggingService.i(
-          'Reprise à ${resumePosition.inSeconds}s dans le chapitre');
+        'Reprise à ${resumePosition.inSeconds}s dans le chapitre',
+      );
     }
 
     // TODO: Notifications désactivées temporairement
@@ -307,9 +312,10 @@ class PlayerProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Lecture / Pause
+  /// Lecture / Pause - supporte FICHIERS LOCAUX ET LibriVox
   Future<void> togglePlayPause() async {
-    if (_currentAudiobook == null) return;
+    // Vérifier qu'il y a une source en cours de lecture (local OU LibriVox)
+    if (_currentAudiobook == null && _currentLibrivoxBook == null) return;
 
     if (_isPlaying) {
       await _audioService.pause(); // Met en pause livre ET ambiance
@@ -397,8 +403,10 @@ class PlayerProvider with ChangeNotifier {
       final patterns = [
         RegExp(r'Chapter\s+(\d+)', caseSensitive: false),
         RegExp(r'Chapitre\s+(\d+)', caseSensitive: false),
-        RegExp(r'^(\d+)\s*[-:]',
-            caseSensitive: false), // "01 - Title" ou "1: Title"
+        RegExp(
+          r'^(\d+)\s*[-:]',
+          caseSensitive: false,
+        ), // "01 - Title" ou "1: Title"
         RegExp(r'^\s*(\d+)\s*$'), // Juste un numéro
       ];
 
@@ -441,7 +449,8 @@ class PlayerProvider with ChangeNotifier {
 
       if (currentBook == null) {
         LoggingService.d(
-            'Livre non trouvé dans téléchargements - pas de sauvegarde');
+          'Livre non trouvé dans téléchargements - pas de sauvegarde',
+        );
         return;
       }
 
@@ -461,8 +470,9 @@ class PlayerProvider with ChangeNotifier {
       // Mettre à jour la progression
       final newListenedSeconds = _position.inSeconds;
       if (newListenedSeconds > downloadedChapter.listenedSeconds) {
-        final updatedChapter =
-            downloadedChapter.updateProgress(newListenedSeconds);
+        final updatedChapter = downloadedChapter.updateProgress(
+          newListenedSeconds,
+        );
 
         // Mettre à jour dans la liste du livre
         final chapterIndex = currentBook.chapters.indexOf(downloadedChapter);
@@ -476,7 +486,8 @@ class PlayerProvider with ChangeNotifier {
           );
 
           LoggingService.d(
-              'Progression sauvegardée: ${currentChapter.title} - ${newListenedSeconds}s');
+            'Progression sauvegardée: ${currentChapter.title} - ${newListenedSeconds}s',
+          );
         }
       }
     } catch (e) {
@@ -493,8 +504,10 @@ class PlayerProvider with ChangeNotifier {
     try {
       // Utiliser getBookDetails() avec extraction RSS en priorité
       final librivoxService = LibrivoxService(httpClient: http.Client());
-      final fullBookDetails =
-          await librivoxService.getBookDetails(book.id, existingBook: null);
+      final fullBookDetails = await librivoxService.getBookDetails(
+        book.id,
+        existingBook: null,
+      );
 
       if (fullBookDetails == null) {
         throw Exception('Impossible de récupérer les détails du livre');
@@ -504,7 +517,9 @@ class PlayerProvider with ChangeNotifier {
       final sortedChapters = book.chapters.map((chapter) {
         // Extraire le numéro réel du chapitre depuis le titre
         final trackNumber = _extractChapterNumberFromTitle(
-            chapter.title, book.chapters.indexOf(chapter) + 1);
+          chapter.title,
+          book.chapters.indexOf(chapter) + 1,
+        );
         return LibrivoxChapter(
           title: chapter.title,
           url: chapter.localFilePath,
@@ -517,7 +532,8 @@ class PlayerProvider with ChangeNotifier {
       sortedChapters.sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
 
       LoggingService.d(
-          '[loadAndPlayDownloadedBook] Chapitres triés: ${sortedChapters.map((c) => c.trackNumber).toList()}');
+        '[loadAndPlayDownloadedBook] Chapitres triés: ${sortedChapters.map((c) => c.trackNumber).toList()}',
+      );
 
       bookToPlay = LibrivoxBook(
         id: book.id,
@@ -529,11 +545,13 @@ class PlayerProvider with ChangeNotifier {
         chapters: sortedChapters,
       );
       LoggingService.i(
-          'Extraction RSS réussie pour lecteur: ${bookToPlay.author}');
+        'Extraction RSS réussie pour lecteur: ${bookToPlay.author}',
+      );
     } catch (e) {
       LoggingService.e(
-          'Erreur extraction RSS pour lecteur ${book.title}, fallback local',
-          e);
+        'Erreur extraction RSS pour lecteur ${book.title}, fallback local',
+        e,
+      );
       // Fallback: données locales
       bookToPlay = LibrivoxBook(
         id: book.id,
@@ -543,12 +561,14 @@ class PlayerProvider with ChangeNotifier {
         language: book.language,
         totalDuration: Duration(seconds: book.totalTimeSeconds),
         chapters: book.chapters
-            .map((chapter) => LibrivoxChapter(
-                  title: chapter.title,
-                  url: chapter.localFilePath,
-                  trackNumber: book.chapters.indexOf(chapter) + 1,
-                  duration: chapter.duration,
-                ))
+            .map(
+              (chapter) => LibrivoxChapter(
+                title: chapter.title,
+                url: chapter.localFilePath,
+                trackNumber: book.chapters.indexOf(chapter) + 1,
+                duration: chapter.duration,
+              ),
+            )
             .toList(),
       );
     }
@@ -562,13 +582,38 @@ class PlayerProvider with ChangeNotifier {
 
   @override
   void dispose() {
+    // CRITICAL: Cancel all timers and subscriptions to prevent memory leaks
     _sleepTimer?.cancel();
-    _saveCurrentPosition();
+    _sleepTimer = null;
+
+    // Save position if possible
+    try {
+      _saveCurrentPosition();
+    } catch (e) {
+      LoggingService.w('Error saving position on dispose: $e');
+    }
+
+    // Cancel all stream subscriptions
     _positionSubscription?.cancel();
+    _positionSubscription = null;
+
     _durationSubscription?.cancel();
+    _durationSubscription = null;
+
     _stateSubscription?.cancel();
+    _stateSubscription = null;
+
     _playerCompletedSubscription?.cancel();
-    _audioService.dispose();
+    _playerCompletedSubscription = null;
+
+    // Dispose audio service
+    try {
+      _audioService.dispose();
+    } catch (e) {
+      LoggingService.w('Error disposing audio service: $e');
+    }
+
+    LoggingService.d('PlayerProvider disposed successfully');
     super.dispose();
   }
 }

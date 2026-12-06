@@ -13,10 +13,11 @@ class LibrivoxService {
       'https://librivox.org/api/feed/audiobooks/search/';
   final String _rssBaseUrl = 'https://librivox.org/rss';
 
-  // Cache en mémoire
+  // Cache en mémoire avec limite de taille (max 50 entrées)
   final Map<String, CachedData<List<LibrivoxBook>>> _searchCache = {};
   final Map<String, CachedData<LibrivoxBook>> _bookDetailsCache = {};
   final Duration _cacheDuration = Duration(hours: 1);
+  static const int _maxCacheSize = 50; // Limite pour éviter les memory leaks
 
   // Debouncer pour recherches
   Timer? _searchDebouncer;
@@ -25,6 +26,36 @@ class LibrivoxService {
   final Duration _requestTimeout = Duration(seconds: 15);
 
   LibrivoxService({required http.Client httpClient}) : _httpClient = httpClient;
+
+  /// Vérifie que le cache ne dépasse pas la limite de taille
+  void _enforceCacheLimit() {
+    // Si _searchCache dépasse la limite, supprimer les entrées les plus anciennes
+    if (_searchCache.length > _maxCacheSize) {
+      final toDelete = _searchCache.length - _maxCacheSize;
+      _searchCache.entries.take(toDelete).forEach((entry) {
+        _searchCache.remove(entry.key);
+      });
+      LoggingService.d(
+        'Cache trimmed: ${_searchCache.length}/${_maxCacheSize} entries',
+      );
+    }
+    // Même chose pour _bookDetailsCache
+    if (_bookDetailsCache.length > _maxCacheSize) {
+      final toDelete = _bookDetailsCache.length - _maxCacheSize;
+      _bookDetailsCache.entries.take(toDelete).forEach((entry) {
+        _bookDetailsCache.remove(entry.key);
+      });
+      LoggingService.d(
+        'Book cache trimmed: ${_bookDetailsCache.length}/${_maxCacheSize} entries',
+      );
+    }
+  }
+
+  /// Supprime les entrées de cache expirées
+  void _clearExpiredCacheEntries() {
+    _searchCache.removeWhere((key, value) => value.isExpired);
+    _bookDetailsCache.removeWhere((key, value) => value.isExpired);
+  }
 
   /// Fetches recent books avec cache
   Future<List<LibrivoxBook>> getRecentBooks() async {
@@ -52,8 +83,9 @@ class LibrivoxService {
           }
         }
 
-        // Mettre en cache
+        // Mettre en cache (avec enforcement de limite)
         _searchCache[cacheKey] = CachedData(books, DateTime.now());
+        _enforceCacheLimit(); // Vérifier qu'on dépasse pas la limite
 
         LoggingService.i('Récupérés ${books.length} livres récents');
         return books;
@@ -95,14 +127,22 @@ class LibrivoxService {
       final List<LibrivoxBook> allResults = [];
 
       // 1. Recherche par auteur
-      final authorResults =
-          await _searchByField(query, 'author', limit, offset);
+      final authorResults = await _searchByField(
+        query,
+        'author',
+        limit,
+        offset,
+      );
       allResults.addAll(authorResults);
 
       // 2. Si peu de résultats par auteur, recherche par titre
       if (authorResults.length < 5) {
-        final titleResults =
-            await _searchByField(query, 'title', limit, offset);
+        final titleResults = await _searchByField(
+          query,
+          'title',
+          limit,
+          offset,
+        );
         // Éviter les doublons
         for (final book in titleResults) {
           if (!allResults.any((existing) => existing.id == book.id)) {
@@ -129,7 +169,8 @@ class LibrivoxService {
       _searchCache[cacheKey] = CachedData(limitedResults, DateTime.now());
 
       LoggingService.i(
-          'Recherche améliorée "$query": ${limitedResults.length} résultats');
+        'Recherche améliorée "$query": ${limitedResults.length} résultats',
+      );
       return limitedResults;
     } on TimeoutException {
       LoggingService.e('Timeout recherche "$query"');
@@ -161,8 +202,9 @@ class LibrivoxService {
         queryParams['title'] = query;
       }
 
-      final url =
-          Uri.parse(_librivoxSearchUrl).replace(queryParameters: queryParams);
+      final url = Uri.parse(
+        _librivoxSearchUrl,
+      ).replace(queryParameters: queryParams);
       LoggingService.d('[searchBooks] URL $field: $url');
 
       final response = await _httpClient.get(url).timeout(_requestTimeout);
@@ -180,16 +222,19 @@ class LibrivoxService {
         }
 
         LoggingService.d(
-            'Recherche $field "$query": ${books.length} résultats');
+          'Recherche $field "$query": ${books.length} résultats',
+        );
         return books;
       } else if (response.statusCode == 402 || response.statusCode == 429) {
         // API limitée - utiliser recherche locale
         LoggingService.w(
-            'API LibriVox limitée (${response.statusCode}), recherche locale');
+          'API LibriVox limitée (${response.statusCode}), recherche locale',
+        );
         return _localSearchFallback(query);
       } else {
         LoggingService.w(
-            'Erreur API $field "${query}": ${response.statusCode}');
+          'Erreur API $field "${query}": ${response.statusCode}',
+        );
         return [];
       }
     } catch (e) {
@@ -212,8 +257,9 @@ class LibrivoxService {
         'offset': offset.toString(),
       };
 
-      final url =
-          Uri.parse(_librivoxSearchUrl).replace(queryParameters: queryParams);
+      final url = Uri.parse(
+        _librivoxSearchUrl,
+      ).replace(queryParameters: queryParams);
       LoggingService.d('[searchBooks] URL général: $url');
 
       final response = await _httpClient.get(url).timeout(_requestTimeout);
@@ -231,11 +277,13 @@ class LibrivoxService {
         }
 
         LoggingService.d(
-            'Recherche générale "$query": ${books.length} résultats');
+          'Recherche générale "$query": ${books.length} résultats',
+        );
         return books;
       } else {
         LoggingService.w(
-            'Erreur API générale "${query}": ${response.statusCode}');
+          'Erreur API générale "${query}": ${response.statusCode}',
+        );
         return [];
       }
     } catch (e) {
@@ -278,7 +326,8 @@ class LibrivoxService {
     try {
       final encodedAuthor = Uri.encodeComponent(author);
       final url = Uri.parse(
-          '$_librivoxApiBaseUrl?author=$encodedAuthor&format=json&limit=50');
+        '$_librivoxApiBaseUrl?author=$encodedAuthor&format=json&limit=50',
+      );
       LoggingService.d('[searchByAuthor] URL: $url');
 
       final response = await _httpClient.get(url).timeout(_requestTimeout);
@@ -298,7 +347,8 @@ class LibrivoxService {
         _searchCache[cacheKey] = CachedData(books, DateTime.now());
 
         LoggingService.i(
-            'Recherche auteur "$author": ${books.length} résultats');
+          'Recherche auteur "$author": ${books.length} résultats',
+        );
         return books;
       } else {
         LoggingService.e('Erreur API LibriVox: status ${response.statusCode}');
@@ -317,15 +367,18 @@ class LibrivoxService {
   Future<int?> getChapterCount(String bookId) async {
     try {
       final rssUrl = Uri.parse('$_rssBaseUrl/$bookId');
-      final response =
-          await _httpClient.get(rssUrl).timeout(const Duration(seconds: 5));
+      final response = await _httpClient
+          .get(rssUrl)
+          .timeout(const Duration(seconds: 5));
 
       if (response.statusCode != 200) return null;
 
       final xmlContent = response.body;
       final urlPattern = RegExp(r'<enclosure url="(.*?\.mp3)"');
-      final urls =
-          urlPattern.allMatches(xmlContent).map((m) => m.group(1)!).toList();
+      final urls = urlPattern
+          .allMatches(xmlContent)
+          .map((m) => m.group(1)!)
+          .toList();
 
       return urls.length;
     } catch (e) {
@@ -335,16 +388,21 @@ class LibrivoxService {
 
   /// Fetches book details avec cache
   /// Si existingBook est fourni, on garde son auteur
-  Future<LibrivoxBook?> getBookDetails(String bookId,
-      {LibrivoxBook? existingBook}) async {
+  Future<LibrivoxBook?> getBookDetails(
+    String bookId, {
+    LibrivoxBook? existingBook,
+  }) async {
     LoggingService.d('[getBookDetails] Début pour bookId: $bookId');
     LoggingService.d(
-        '[getBookDetails] existingBook fourni: ${existingBook != null}');
+      '[getBookDetails] existingBook fourni: ${existingBook != null}',
+    );
     if (existingBook != null) {
       LoggingService.d(
-          '[getBookDetails] existingBook auteur: "${existingBook.author}"');
+        '[getBookDetails] existingBook auteur: "${existingBook.author}"',
+      );
       LoggingService.d(
-          '[getBookDetails] existingBook titre: "${existingBook.title}"');
+        '[getBookDetails] existingBook titre: "${existingBook.title}"',
+      );
     }
 
     // Vérifier le cache
@@ -364,31 +422,35 @@ class LibrivoxService {
 
       if (response.statusCode != 200) {
         LoggingService.e(
-            '[getBookDetails] Erreur HTTP ${response.statusCode} pour $bookId');
+          '[getBookDetails] Erreur HTTP ${response.statusCode} pour $bookId',
+        );
         return _bookDetailsCache[bookId]?.data;
       }
 
       final xmlContent = response.body;
 
-      final titleMatch = RegExp(r'<title><!\[CDATA\[(.*?)\]\]></title>')
-          .firstMatch(xmlContent);
+      final titleMatch = RegExp(
+        r'<title><!\[CDATA\[(.*?)\]\]></title>',
+      ).firstMatch(xmlContent);
       final title = titleMatch?.group(1) ?? 'Untitled';
 
       // DEBUG: Chercher l'auteur dans le titre d'abord (format "Titre by Auteur")
-      final titleAuthorMatch =
-          RegExp(r'by\s+(.+?)(?:\s*\(|$)').firstMatch(title);
+      final titleAuthorMatch = RegExp(
+        r'by\s+(.+?)(?:\s*\(|$)',
+      ).firstMatch(title);
       final titleAuthor = titleAuthorMatch?.group(1)?.trim();
       LoggingService.d('[getBookDetails] Auteur dans titre: "$titleAuthor"');
 
       // PRIORISER LE RSS (comme dans booktun4) - plus fiable que l'API JSON
-      final authorMatch =
-          RegExp(r'<itunes:author><!\[CDATA\[(.*?)\]\]></itunes:author>')
-              .firstMatch(xmlContent);
+      final authorMatch = RegExp(
+        r'<itunes:author><!\[CDATA\[(.*?)\]\]></itunes:author>',
+      ).firstMatch(xmlContent);
       final rssAuthor = authorMatch?.group(1);
       LoggingService.d('[getBookDetails] Auteur RSS brut: "$rssAuthor"');
 
       // Essayer plusieurs sources d'auteur par ordre de priorité
-      final author = rssAuthor ?? // 1. RSS itunes:author
+      final author =
+          rssAuthor ?? // 1. RSS itunes:author
           titleAuthor ?? // 2. Auteur dans le titre
           (existingBook != null &&
                   existingBook.author != 'Unknown Author' &&
@@ -399,13 +461,14 @@ class LibrivoxService {
       LoggingService.d('[getBookDetails] Auteur final choisi: "$author"');
 
       // PRIORISER LA LANGUE RSS (comme pour l'auteur)
-      final languageMatch =
-          RegExp(r'<language><!\[CDATA\[(.*?)\]\]></language>')
-              .firstMatch(xmlContent);
+      final languageMatch = RegExp(
+        r'<language><!\[CDATA\[(.*?)\]\]></language>',
+      ).firstMatch(xmlContent);
       final rssLanguage = languageMatch?.group(1);
       LoggingService.d('[getBookDetails] Langue RSS: "$rssLanguage"');
 
-      final language = rssLanguage ?? // ← RSS en priorité
+      final language =
+          rssLanguage ?? // ← RSS en priorité
           (existingBook != null &&
                   existingBook.language != null &&
                   existingBook.language!.isNotEmpty &&
@@ -415,30 +478,37 @@ class LibrivoxService {
 
       LoggingService.d('[getBookDetails] Langue finale: "$language"');
 
-      final descMatch =
-          RegExp(r'<description><!\[CDATA\[(.*?)\]\]></description>')
-              .firstMatch(xmlContent);
+      final descMatch = RegExp(
+        r'<description><!\[CDATA\[(.*?)\]\]></description>',
+      ).firstMatch(xmlContent);
       final description = _stripHtmlTags(descMatch?.group(1) ?? '');
 
       final chapters = <LibrivoxChapter>[];
 
       final urlPattern = RegExp(r'<enclosure url="(.*?\.mp3)"');
-      final titlePattern =
-          RegExp(r'<item>.*?<title><!\[CDATA\[(.*?)\]\]></title>');
-      final durationPattern =
-          RegExp(r'<itunes:duration><!\[CDATA\[(.*?)\]\]></itunes:duration>');
+      final titlePattern = RegExp(
+        r'<item>.*?<title><!\[CDATA\[(.*?)\]\]></title>',
+      );
+      final durationPattern = RegExp(
+        r'<itunes:duration><!\[CDATA\[(.*?)\]\]></itunes:duration>',
+      );
 
-      final urls =
-          urlPattern.allMatches(xmlContent).map((m) => m.group(1)!).toList();
-      final titles =
-          titlePattern.allMatches(xmlContent).map((m) => m.group(1)!).toList();
+      final urls = urlPattern
+          .allMatches(xmlContent)
+          .map((m) => m.group(1)!)
+          .toList();
+      final titles = titlePattern
+          .allMatches(xmlContent)
+          .map((m) => m.group(1)!)
+          .toList();
       final durations = durationPattern
           .allMatches(xmlContent)
           .map((m) => m.group(1)!)
           .toList();
 
       LoggingService.d(
-          '[getBookDetails] URLs: ${urls.length}, Titres: ${titles.length}, Durées: ${durations.length}');
+        '[getBookDetails] URLs: ${urls.length}, Titres: ${titles.length}, Durées: ${durations.length}',
+      );
 
       final count = urls.length;
       for (int i = 0; i < count; i++) {
@@ -450,12 +520,14 @@ class LibrivoxService {
         final trackNumber = _extractChapterNumber(chapterTitle, i + 1);
 
         if (url.isNotEmpty) {
-          chapters.add(LibrivoxChapter(
-            title: 'Chapter $trackNumber: $chapterTitle',
-            url: url,
-            trackNumber: trackNumber,
-            duration: _parseDuration(duration),
-          ));
+          chapters.add(
+            LibrivoxChapter(
+              title: 'Chapter $trackNumber: $chapterTitle',
+              url: url,
+              trackNumber: trackNumber,
+              duration: _parseDuration(duration),
+            ),
+          );
         }
       }
 
@@ -467,10 +539,12 @@ class LibrivoxService {
       // TRIER LES CHAPITRES PAR ORDRE NUMÉRIQUE (trackNumber)
       chapters.sort((a, b) => a.trackNumber.compareTo(b.trackNumber));
       LoggingService.d(
-          '[getBookDetails] Chapitres triés: ${chapters.map((c) => c.trackNumber).toList()}');
+        '[getBookDetails] Chapitres triés: ${chapters.map((c) => c.trackNumber).toList()}',
+      );
 
       LoggingService.i(
-          '[getBookDetails] Succès: "$title" avec ${chapters.length} chapitres (triés)');
+        '[getBookDetails] Succès: "$title" avec ${chapters.length} chapitres (triés)',
+      );
 
       final totalDuration = chapters.fold<Duration>(
         Duration.zero,
@@ -478,7 +552,8 @@ class LibrivoxService {
       );
 
       LoggingService.d(
-          '[getBookDetails] Durée totale calculée: ${totalDuration.inMinutes}min ${totalDuration.inSeconds.remainder(60)}s');
+        '[getBookDetails] Durée totale calculée: ${totalDuration.inMinutes}min ${totalDuration.inSeconds.remainder(60)}s',
+      );
 
       final book = LibrivoxBook(
         id: bookId,
@@ -500,7 +575,10 @@ class LibrivoxService {
       return _bookDetailsCache[bookId]?.data;
     } catch (e, stackTrace) {
       LoggingService.e(
-          '[getBookDetails] Exception pour $bookId', e, stackTrace);
+        '[getBookDetails] Exception pour $bookId',
+        e,
+        stackTrace,
+      );
       return _bookDetailsCache[bookId]?.data;
     }
   }
@@ -530,8 +608,10 @@ class LibrivoxService {
       final patterns = [
         RegExp(r'Chapter\s+(\d+)', caseSensitive: false),
         RegExp(r'Chapitre\s+(\d+)', caseSensitive: false),
-        RegExp(r'^(\d+)\s*[-:]',
-            caseSensitive: false), // "01 - Title" ou "1: Title"
+        RegExp(
+          r'^(\d+)\s*[-:]',
+          caseSensitive: false,
+        ), // "01 - Title" ou "1: Title"
         RegExp(r'^\s*(\d+)\s*$'), // Juste un numéro
       ];
 
@@ -541,7 +621,8 @@ class LibrivoxService {
           final number = int.tryParse(match.group(1)!);
           if (number != null && number > 0) {
             LoggingService.d(
-                '[extractChapterNumber] "$chapterTitle" → $number');
+              '[extractChapterNumber] "$chapterTitle" → $number',
+            );
             return number;
           }
         }
@@ -549,7 +630,8 @@ class LibrivoxService {
 
       // Si aucun pattern ne match, utiliser le fallback
       LoggingService.d(
-          '[extractChapterNumber] "$chapterTitle" → fallback $fallbackNumber');
+        '[extractChapterNumber] "$chapterTitle" → fallback $fallbackNumber',
+      );
       return fallbackNumber;
     } catch (e) {
       LoggingService.w('Erreur extraction numéro chapitre: "$chapterTitle"');
@@ -651,7 +733,8 @@ class LibrivoxService {
       final results = recentBooks.where(matchesBook).toList();
 
       LoggingService.i(
-          'Recherche locale "$query": ${results.length} résultats trouvés');
+        'Recherche locale "$query": ${results.length} résultats trouvés',
+      );
       return results;
     } catch (e) {
       LoggingService.e('Erreur _localSearchFallback', e);

@@ -33,9 +33,7 @@ class BookTuneAudioHandler extends BaseAudioHandler
 
     // Synchronise la position
     _player.positionStream.listen((position) {
-      playbackState.add(playbackState.value.copyWith(
-        updatePosition: position,
-      ));
+      playbackState.add(playbackState.value.copyWith(updatePosition: position));
     });
 
     // Gère la fin de la piste
@@ -232,12 +230,17 @@ class BookTuneAudioHandler extends BaseAudioHandler
       if (_isWakeLockEnabled) return;
 
       // Activer le WakeLock pour maintenir l'écran éveillé pendant la lecture
-      await WakelockPlus.enable();
-
-      _isWakeLockEnabled = true;
-      LoggingService.i('🔋 WakeLock activé pour appareils Honor/Huawei');
+      try {
+        await WakelockPlus.enable();
+        _isWakeLockEnabled = true;
+        LoggingService.i('🔋 WakeLock activé pour appareils Honor/Huawei');
+      } catch (e) {
+        // WakeLock peut échouer sur certains devices - continuer sans (non-critique)
+        LoggingService.w('⚠️  Erreur activation WakeLock (non-critique): $e');
+        _isWakeLockEnabled = false; // Marquer comme échoué
+      }
     } catch (e) {
-      LoggingService.e('Erreur activation WakeLock', e);
+      LoggingService.e('Erreur dans _enableWakeLockForHonorDevices', e);
     }
   }
 
@@ -246,12 +249,19 @@ class BookTuneAudioHandler extends BaseAudioHandler
     try {
       if (!_isWakeLockEnabled) return;
 
-      await WakelockPlus.disable();
-      _isWakeLockEnabled = false;
-
-      LoggingService.i('🔋 WakeLock désactivé');
+      try {
+        await WakelockPlus.disable();
+        _isWakeLockEnabled = false;
+        LoggingService.i('🔋 WakeLock désactivé');
+      } catch (e) {
+        // Erreur lors de la désactivation - non-critique
+        LoggingService.w(
+          '⚠️  Erreur désactivation WakeLock (non-critique): $e',
+        );
+        _isWakeLockEnabled = false; // Marquer comme désactivé
+      }
     } catch (e) {
-      LoggingService.e('Erreur désactivation WakeLock', e);
+      LoggingService.e('Erreur dans _disableWakeLock', e);
     }
   }
 
