@@ -137,6 +137,12 @@ class MyApp extends StatelessWidget {
 
   const MyApp({Key? key, required this.audioHandler}) : super(key: key);
 
+  // Le Builder ci-dessous est au-dessus du MaterialApp : son context n'a pas
+  // de Navigator (showDialog plantait avec "Null check operator used on a
+  // null value"). On passe par la clé du Navigator de l'app.
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
@@ -162,13 +168,18 @@ class MyApp extends StatelessWidget {
           // La notification média et la gestion du focus audio sont
           // désormais assurées par AudioService + AudioSession.
 
-          // Afficher le dialogue d'optimisation batterie si nécessaire
+          // Afficher le dialogue d'optimisation batterie si nécessaire.
+          // On attend que le Navigator soit monté et on utilise son context
+          // (celui du Builder n'en a pas).
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            AndroidPermissionsService.showBatteryOptimizationDialog(context);
+            final navContext = navigatorKey.currentContext;
+            if (navContext == null) return;
+            AndroidPermissionsService.showBatteryOptimizationDialog(navContext);
           });
 
           return MaterialApp(
             title: 'Booktune',
+            navigatorKey: navigatorKey,
             debugShowCheckedModeBanner: false,
             theme: _buildTheme(),
             home: const HomeScreen(),

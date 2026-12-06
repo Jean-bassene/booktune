@@ -7,11 +7,14 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.annotation.NonNull
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// AudioServiceActivity est OBLIGATOIRE pour audio_service : il fournit le
+// FlutterEngine au plugin. Avec FlutterActivity, AudioService.init() bloque
+// indéfiniment (pas de service de premier plan, lecture tuée en arrière-plan).
+class MainActivity : AudioServiceActivity() {
     private val BATTERY_CHANNEL = "com.example.booktune/battery"
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {

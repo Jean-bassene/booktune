@@ -36,8 +36,11 @@ class BookTuneAudioHandler extends BaseAudioHandler with SeekHandler {
 
   void _init() {
     // Synchronise l'état du lecteur avec AudioService (notification + verrou
-    // d'écran + boutons Bluetooth/casque).
-    _bookPlayer.playbackEventStream.map(_transformEvent).pipe(playbackState);
+    // d'écran + boutons Bluetooth/casque). On écoute les DEUX lecteurs : si
+    // l'utilisateur ne joue que l'ambiance, l'état doit quand même être publié
+    // (sinon le service de premier plan ne démarre pas).
+    _bookPlayer.playbackEventStream.listen((_) => _emitState());
+    _ambientPlayer.playbackEventStream.listen((_) => _emitState());
 
     _bookPlayer.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {
@@ -46,6 +49,10 @@ class BookTuneAudioHandler extends BaseAudioHandler with SeekHandler {
     });
 
     _configureAudioSession();
+  }
+
+  void _emitState() {
+    playbackState.add(_transformEvent());
   }
 
   /// Gère le focus audio : appel entrant, autre app musicale, débranchement
@@ -95,11 +102,12 @@ class BookTuneAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   /// Transforme les événements de just_audio en état lisible par AudioService.
-  PlaybackState _transformEvent(PlaybackEvent event) {
+  PlaybackState _transformEvent() {
+    final playing = _bookPlayer.playing || _ambientPlayer.playing;
     return PlaybackState(
       controls: [
         MediaControl.skipToPrevious,
-        if (_bookPlayer.playing) MediaControl.pause else MediaControl.play,
+        if (playing) MediaControl.pause else MediaControl.play,
         MediaControl.skipToNext,
         MediaControl.stop,
       ],
@@ -116,20 +124,21 @@ class BookTuneAudioHandler extends BaseAudioHandler with SeekHandler {
         ProcessingState.ready: AudioProcessingState.ready,
         ProcessingState.completed: AudioProcessingState.completed,
       }[_bookPlayer.processingState]!,
-      playing: _bookPlayer.playing,
+      playing: playing,
       updatePosition: _bookPlayer.position,
       bufferedPosition: _bookPlayer.bufferedPosition,
       speed: _bookPlayer.speed,
-      queueIndex: event.currentIndex,
+      queueIndex: _bookPlayer.playbackEvent.currentIndex,
     );
   }
 
   @override
   Future<void> play() async {
-    if (_bookPlayer.audioSource == null) return;
     // Ne PAS attendre la fin de la lecture : le Future de just_audio ne se
     // termine qu'à l'arrêt/pause.
-    unawaited(_bookPlayer.play());
+    if (_bookPlayer.audioSource != null) {
+      unawaited(_bookPlayer.play());
+    }
     if (_ambientLoaded) {
       unawaited(_ambientPlayer.play());
     }
