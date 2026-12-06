@@ -43,9 +43,13 @@ android {
 
     buildTypes {
         release {
-            // Temporairement debug pour test ApkPure
+            // Signé avec la clé debug pour installation directe sur le téléphone.
+            // À remplacer par le keystore de production avant publication.
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = true
+            // R8 désactivé pour ce build de test : évite de casser audio_service /
+            // media3 tant que les règles ProGuard n'ont pas été validées.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

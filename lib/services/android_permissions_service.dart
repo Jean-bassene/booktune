@@ -1,10 +1,26 @@
 import 'package:permission_handler/permission_handler.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:flutter/services.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 
 class AndroidPermissionsService {
   static const platform = MethodChannel('com.example.booktune/battery');
+
+  /// Permissions demandées au démarrage, volontairement limitées.
+  ///
+  /// On ne demande PAS l'accès complet au stockage ici : sur Android 11+ cela
+  /// ouvre un écran système qui bloque le premier lancement. Les permissions
+  /// de fichiers sont demandées au moment où l'utilisateur importe un livre.
+  static Future<void> requestStartupPermissions() async {
+    try {
+      if (!await Permission.notification.isGranted) {
+        await Permission.notification.request();
+      }
+    } catch (e) {
+      print('Erreur permissions de démarrage: $e');
+    }
+  }
 
   /// Demande toutes les permissions nécessaires pour Android
   static Future<Map<String, bool>> requestAllPermissions() async {
@@ -86,7 +102,7 @@ class AndroidPermissionsService {
 
   /// Ouvre les paramètres de l'app pour permettre à l'utilisateur de configurer manuellement
   static Future<void> openAppSettings() async {
-    await openAppSettings();
+    await ph.openAppSettings();
   }
 
   /// Demande spécifiquement la permission de notifications (Android 13+)
@@ -248,13 +264,24 @@ Ces paramètres garantissent que :
                 style: TextStyle(color: Colors.white54),
               ),
             ),
+            TextButton.icon(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                await openAppLaunchSettings();
+              },
+              icon: const Icon(Icons.tune, color: Colors.white54),
+              label: Text(
+                isHonor ? 'Lancement auto' : 'Paramètres app',
+                style: const TextStyle(color: Colors.white54),
+              ),
+            ),
             ElevatedButton.icon(
               onPressed: () async {
                 Navigator.of(context).pop();
-                await openBatteryOptimizationSettings();
+                await requestBatteryOptimizationExemption();
               },
-              icon: const Icon(Icons.settings),
-              label: Text(isHonor ? 'Configurer Honor' : 'Configurer'),
+              icon: const Icon(Icons.battery_saver),
+              label: const Text('Autoriser'),
               style: ElevatedButton.styleFrom(
                 backgroundColor:
                     isHonor ? Colors.red.shade600 : Colors.blue.shade600,

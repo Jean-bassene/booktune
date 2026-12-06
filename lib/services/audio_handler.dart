@@ -1,59 +1,105 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
-import '../models/audiobook.dart';
-import '../models/librivox_book.dart';
+
 import 'logging_service.dart';
-import 'media_conflict_resolver.dart';
 
-/// Gestionnaire audio pour AudioService - maintient la lecture en arrière-plan
-class BookTuneAudioHandler extends BaseAudioHandler
-    with SeekHandler, QueueHandler {
-  final AudioPlayer _player = AudioPlayer();
-  final List<MediaItem> _queue = [];
-  int _currentIndex = -1;
+/// Moteur audio unique de BookTune.
+///
+/// Cette classe est initialisée via [AudioService.init] dans `main.dart`.
+/// C'est ce qui démarre le service Android de premier plan (MediaSession),
+/// indispensable pour que la lecture continue lorsque l'écran est éteint ou
+/// que l'application passe en arrière-plan (problème connu sur Honor/Huawei).
+class BookTuneAudioHandler extends BaseAudioHandler with SeekHandler {
+  final AudioPlayer _bookPlayer = AudioPlayer();
+  final AudioPlayer _ambientPlayer = AudioPlayer();
 
-  // États pour gérer les deux sources audio
-  Audiobook? _currentAudiobook;
-  LibrivoxBook? _currentLibrivoxBook;
-  String? _currentAmbientUrl;
+  bool _ambientLoaded = false;
   double _audiobookVolume = 1.0;
   double _ambientVolume = 0.3;
 
-  // Gestion du WakeLock pour appareils Honor/Huawei
-  bool _isWakeLockEnabled = false;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
+  StreamSubscription<void>? _becomingNoisySubscription;
+
+  /// Vrai si la lecture était en cours avant une interruption (appel, etc.).
+  bool _wasPlayingBeforeInterruption = false;
+
+  /// Callbacks branchés par PlayerProvider pour la navigation de chapitres.
+  Future<void> Function()? onNext;
+  Future<void> Function()? onPrevious;
 
   BookTuneAudioHandler() {
     _init();
   }
 
   void _init() {
-    // Synchronise l'état du lecteur avec AudioService
-    _player.playbackEventStream.map(_transformEvent).pipe(playbackState);
+    // Synchronise l'état du lecteur avec AudioService (notification + verrou
+    // d'écran + boutons Bluetooth/casque).
+    _bookPlayer.playbackEventStream.map(_transformEvent).pipe(playbackState);
 
-    // Synchronise la position
-    _player.positionStream.listen((position) {
-      playbackState.add(playbackState.value.copyWith(
-        updatePosition: position,
-      ));
-    });
-
-    // Gère la fin de la piste
-    _player.processingStateStream.listen((state) {
+    _bookPlayer.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) {
-        _handleTrackCompleted();
+        LoggingService.i('Piste terminée');
       }
     });
 
-    LoggingService.i('BookTuneAudioHandler initialisé');
+    _configureAudioSession();
   }
 
-  /// Transforme les événements du lecteur en état de lecture AudioService
+  /// Gère le focus audio : appel entrant, autre app musicale, débranchement
+  /// du casque, etc.
+  Future<void> _configureAudioSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+
+      _interruptionSubscription =
+          session.interruptionEventStream.listen((event) {
+        if (event.begin) {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              _bookPlayer.setVolume(_audiobookVolume * 0.3);
+              _ambientPlayer.setVolume(_ambientVolume * 0.3);
+              break;
+            case AudioInterruptionType.pause:
+            case AudioInterruptionType.unknown:
+              _wasPlayingBeforeInterruption = _bookPlayer.playing;
+              pause();
+              break;
+          }
+        } else {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              _bookPlayer.setVolume(_audiobookVolume);
+              _ambientPlayer.setVolume(_ambientVolume);
+              break;
+            case AudioInterruptionType.pause:
+              // On ne reprend que si l'utilisateur n'avait pas mis en pause
+              // lui-même avant l'interruption.
+              if (_wasPlayingBeforeInterruption) play();
+              _wasPlayingBeforeInterruption = false;
+              break;
+            case AudioInterruptionType.unknown:
+              break;
+          }
+        }
+      });
+
+      _becomingNoisySubscription =
+          session.becomingNoisyEventStream.listen((_) => pause());
+    } catch (e) {
+      LoggingService.e('Erreur configuration AudioSession', e);
+    }
+  }
+
+  /// Transforme les événements de just_audio en état lisible par AudioService.
   PlaybackState _transformEvent(PlaybackEvent event) {
     return PlaybackState(
       controls: [
         MediaControl.skipToPrevious,
-        if (_player.playing) MediaControl.pause else MediaControl.play,
+        if (_bookPlayer.playing) MediaControl.pause else MediaControl.play,
         MediaControl.skipToNext,
         MediaControl.stop,
       ],
@@ -62,220 +108,173 @@ class BookTuneAudioHandler extends BaseAudioHandler
         MediaAction.seekForward,
         MediaAction.seekBackward,
       },
-      androidCompactActionIndices: const [0, 1, 2], // Boutons visibles
+      androidCompactActionIndices: const [0, 1, 2],
       processingState: const {
         ProcessingState.idle: AudioProcessingState.idle,
         ProcessingState.loading: AudioProcessingState.loading,
         ProcessingState.buffering: AudioProcessingState.buffering,
         ProcessingState.ready: AudioProcessingState.ready,
         ProcessingState.completed: AudioProcessingState.completed,
-      }[_player.processingState]!,
-      playing: _player.playing,
-      updatePosition: _player.position,
-      bufferedPosition: _player.bufferedPosition,
-      speed: _player.speed,
-      queueIndex: _currentIndex >= 0 ? _currentIndex : null,
+      }[_bookPlayer.processingState]!,
+      playing: _bookPlayer.playing,
+      updatePosition: _bookPlayer.position,
+      bufferedPosition: _bookPlayer.bufferedPosition,
+      speed: _bookPlayer.speed,
+      queueIndex: event.currentIndex,
     );
   }
 
-  /// Gère la fin d'une piste
-  void _handleTrackCompleted() {
-    LoggingService.d('Piste terminée, gestion automatique');
-    // Pour l'instant, on arrête simplement
-    // TODO: Implémenter la logique de file d'attente
-  }
-
-  // === COMMANDES AUDIO ===
-
   @override
   Future<void> play() async {
-    LoggingService.d('Commande: Play');
-    await _player.play();
-
-    // Activer WakeLock pour appareils Honor/Huawei
-    await _enableWakeLockForHonorDevices();
+    if (_bookPlayer.audioSource == null) return;
+    // Ne PAS attendre la fin de la lecture : le Future de just_audio ne se
+    // termine qu'à l'arrêt/pause.
+    unawaited(_bookPlayer.play());
+    if (_ambientLoaded) {
+      unawaited(_ambientPlayer.play());
+    }
   }
 
   @override
   Future<void> pause() async {
-    LoggingService.d('Commande: Pause');
-    await _player.pause();
-
-    // Désactiver WakeLock quand en pause
-    await _disableWakeLock();
+    await _bookPlayer.pause();
+    await _ambientPlayer.pause();
   }
 
   @override
   Future<void> stop() async {
-    LoggingService.d('Commande: Stop');
-    await _player.stop();
-
-    // Désactiver WakeLock à l'arrêt
-    await _disableWakeLock();
-    await super.stop();
+    await _bookPlayer.stop();
+    await _ambientPlayer.stop();
+    _ambientLoaded = false;
+    super.stop();
   }
 
   @override
   Future<void> seek(Duration position) async {
-    LoggingService.d('Commande: Seek to $position');
-    await _player.seek(position);
+    await _bookPlayer.seek(position);
   }
-
-  // === GESTION DES LIVRES AUDIO ===
-
-  /// Charge et joue un livre audio local
-  Future<void> loadAndPlayAudiobook(
-    Audiobook audiobook, {
-    String? chapterTitle,
-    Duration? startPosition,
-  }) async {
-    LoggingService.i('Chargement livre audio: ${audiobook.title}');
-
-    _currentAudiobook = audiobook;
-    _currentLibrivoxBook = null;
-
-    // Pour l'instant, on simule avec un fichier audio
-    // TODO: Implémenter la logique complète des chapitres
-    final mediaItem = MediaItem(
-      id: 'audiobook_${audiobook.id}',
-      title: chapterTitle ?? audiobook.title,
-      artist: audiobook.author,
-      album: audiobook.title,
-      duration: audiobook.duration != null
-          ? Duration(seconds: audiobook.duration!)
-          : null,
-      artUri: null, // TODO: Ajouter couverture
-    );
-
-    super.mediaItem.add(mediaItem); // Définit le mediaItem actuel
-
-    // Simuler le chargement d'un fichier audio
-    // await _player.setUrl('path/to/chapter/file.mp3');
-
-    LoggingService.i('Livre audio chargé: ${mediaItem.title}');
-  }
-
-  /// Charge et joue un livre LibriVox
-  Future<void> loadAndPlayLibrivoxChapter(
-    LibrivoxBook book,
-    LibrivoxChapter chapter,
-  ) async {
-    LoggingService.i('Chargement chapitre LibriVox: ${chapter.title}');
-
-    _currentLibrivoxBook = book;
-    _currentAudiobook = null;
-
-    final mediaItem = MediaItem(
-      id: chapter.url,
-      title: chapter.title,
-      artist: book.author,
-      album: book.title,
-      duration: chapter.duration,
-      artUri: book.coverUrl != null ? Uri.parse(book.coverUrl!) : null,
-    );
-
-    super.mediaItem.add(mediaItem);
-    await _player.setUrl(chapter.url);
-
-    LoggingService.i('Chapitre LibriVox chargé: ${mediaItem.title}');
-  }
-
-  /// Charge et joue une musique d'ambiance
-  Future<void> loadAndPlayAmbient(String url, String name) async {
-    LoggingService.i('Chargement ambiance: $name');
-
-    _currentAmbientUrl = url;
-
-    final mediaItem = MediaItem(
-      id: url,
-      title: name,
-      artist: 'Ambiance',
-      album: 'Musique d\'ambiance',
-      artUri: null,
-    );
-
-    // Pour l'ambiance, on utilise un lecteur séparé ou on mixe
-    // TODO: Implémenter le mixage audio
-
-    LoggingService.i('Ambiance chargée: $name');
-  }
-
-  /// Arrête la musique d'ambiance
-  Future<void> stopAmbient() async {
-    LoggingService.d('Arrêt ambiance');
-    _currentAmbientUrl = null;
-    // TODO: Implémenter l'arrêt de l'ambiance
-  }
-
-  // === CONTRÔLE DU VOLUME ===
-
-  /// Définit le volume du livre audio
-  Future<void> setAudiobookVolume(double volume) async {
-    _audiobookVolume = volume;
-    LoggingService.d('Volume livre audio: ${volume.toStringAsFixed(2)}');
-    // TODO: Appliquer le volume au lecteur principal
-  }
-
-  /// Définit le volume de l'ambiance
-  Future<void> setAmbientVolume(double volume) async {
-    _ambientVolume = volume;
-    LoggingService.d('Volume ambiance: ${volume.toStringAsFixed(2)}');
-    // TODO: Appliquer le volume au lecteur ambiance
-  }
-
-  // === GESTION WAKELOCK POUR HONOR/HUAWEI ===
-
-  /// Active le WakeLock pour les appareils Honor/Huawei
-  Future<void> _enableWakeLockForHonorDevices() async {
-    try {
-      // Vérifier si le WakeLock est déjà activé
-      if (_isWakeLockEnabled) return;
-
-      // Activer le WakeLock pour maintenir l'écran éveillé pendant la lecture
-      await WakelockPlus.enable();
-
-      _isWakeLockEnabled = true;
-      LoggingService.i('🔋 WakeLock activé pour appareils Honor/Huawei');
-    } catch (e) {
-      LoggingService.e('Erreur activation WakeLock', e);
-    }
-  }
-
-  /// Désactive le WakeLock
-  Future<void> _disableWakeLock() async {
-    try {
-      if (!_isWakeLockEnabled) return;
-
-      await WakelockPlus.disable();
-      _isWakeLockEnabled = false;
-
-      LoggingService.i('🔋 WakeLock désactivé');
-    } catch (e) {
-      LoggingService.e('Erreur désactivation WakeLock', e);
-    }
-  }
-
-  // === GETTERS POUR L'UI ===
-
-  bool get isPlaying => _player.playing;
-  Duration get position => _player.position;
-  Duration get duration => _player.duration ?? Duration.zero;
-  double get audiobookVolume => _audiobookVolume;
-  double get ambientVolume => _ambientVolume;
-  Audiobook? get currentAudiobook => _currentAudiobook;
-  LibrivoxBook? get currentLibrivoxBook => _currentLibrivoxBook;
-  String? get currentAmbientUrl => _currentAmbientUrl;
-
-  // === NETTOYAGE ===
 
   @override
-  Future<void> onTaskRemoved() async {
-    LoggingService.w('Tâche supprimée, arrêt audio');
-    await stop();
+  Future<void> skipToNext() async {
+    await onNext?.call();
   }
 
-  void dispose() {
-    _player.dispose();
-    LoggingService.i('BookTuneAudioHandler disposed');
+  @override
+  Future<void> skipToPrevious() async {
+    await onPrevious?.call();
+  }
+
+  /// Charge un fichier audio (local ou réseau). Le média est publié auprès
+  /// d'AudioService pour alimenter la notification et le verrou d'écran.
+  Future<void> loadAudiobook(
+    String path, {
+    bool isNetwork = false,
+    String? title,
+    String? artist,
+    String? album,
+    Uri? artUri,
+  }) async {
+    LoggingService.i('Chargement audio: $path (réseau: $isNetwork)');
+
+    await _bookPlayer.stop();
+
+    if (isNetwork) {
+      await _bookPlayer.setUrl(path);
+    } else {
+      await _bookPlayer.setFilePath(path);
+    }
+
+    await _bookPlayer.setVolume(_audiobookVolume);
+
+    mediaItem.add(
+      MediaItem(
+        id: path,
+        title: title ?? path.split(RegExp(r'[/\\]')).last,
+        artist: artist,
+        album: album,
+        artUri: artUri,
+      ),
+    );
+
+    LoggingService.i('Audio chargé: ${title ?? path}');
+  }
+
+  /// Charge une musique d'ambiance (asset ou fichier local) et la boucle.
+  Future<void> loadAmbientMusic(String filePath) async {
+    await _ambientPlayer.stop();
+
+    if (filePath.startsWith('assets/')) {
+      await _ambientPlayer.setAsset(filePath);
+    } else {
+      await _ambientPlayer.setFilePath(filePath);
+    }
+
+    await _ambientPlayer.setLoopMode(LoopMode.one);
+    await _ambientPlayer.setVolume(_ambientVolume);
+    _ambientLoaded = true;
+
+    if (_bookPlayer.playing) {
+      unawaited(_ambientPlayer.play());
+    }
+  }
+
+  Future<void> stopAmbient() async {
+    await _ambientPlayer.stop();
+    _ambientLoaded = false;
+  }
+
+  Future<void> setAudiobookVolume(double volume) async {
+    _audiobookVolume = volume.clamp(0.0, 1.0);
+    await _bookPlayer.setVolume(_audiobookVolume);
+  }
+
+  Future<void> setAmbientVolume(double volume) async {
+    _ambientVolume = volume.clamp(0.0, 1.0);
+    await _ambientPlayer.setVolume(_ambientVolume);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    await _bookPlayer.setSpeed(speed.clamp(0.5, 2.0));
+  }
+
+  Future<void> skipForward(int seconds) async {
+    final duration = _bookPlayer.duration;
+    final target = _bookPlayer.position + Duration(seconds: seconds);
+    if (duration == null || target < duration) {
+      await _bookPlayer.seek(target);
+    }
+  }
+
+  Future<void> skipBackward(int seconds) async {
+    final target = _bookPlayer.position - Duration(seconds: seconds);
+    await _bookPlayer.seek(target.isNegative ? Duration.zero : target);
+  }
+
+  // === Streams consommés par PlayerProvider ===
+
+  Stream<Duration> get positionStream => _bookPlayer.positionStream;
+  Stream<Duration?> get durationStream => _bookPlayer.durationStream;
+  Stream<PlayerState> get playerStateStream => _bookPlayer.playerStateStream;
+  Stream<bool> get playbackCompletedStream => _bookPlayer.processingStateStream
+      .map((state) => state == ProcessingState.completed);
+
+  bool get isPlaying => _bookPlayer.playing;
+  Duration get position => _bookPlayer.position;
+  Duration? get duration => _bookPlayer.duration;
+
+  /// L'utilisateur a retiré l'app des récents : on conserve la lecture.
+  /// Le service de premier plan et la MediaSession continuent de tourner.
+  @override
+  Future<void> onTaskRemoved() async {
+    LoggingService.i('App retirée des récents : lecture maintenue');
+  }
+
+  /// Libère explicitement les lecteurs (appelé uniquement à l'arrêt complet).
+  Future<void> disposePlayers() async {
+    await _interruptionSubscription?.cancel();
+    await _becomingNoisySubscription?.cancel();
+    await _bookPlayer.dispose();
+    await _ambientPlayer.dispose();
   }
 }

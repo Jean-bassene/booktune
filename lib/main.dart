@@ -1,5 +1,4 @@
 import 'package:booktune/services/librivox_service.dart';
-import 'package:booktune/services/media_notification_service.dart';
 import 'package:booktune/services/android_permissions_service.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -10,21 +9,18 @@ import 'providers/audiobook_provider.dart';
 import 'providers/player_provider.dart';
 import 'providers/downloaded_books_provider.dart';
 import 'services/audio_handler.dart';
-import 'services/media_conflict_resolver.dart';
 import 'services/download_service.dart';
 import 'services/premium_service.dart';
 import 'screens/home_screen.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Configuration de l'orientation
-  await SystemChrome.setPreferredOrientations([
+  // Ces appels ne bloquent pas le démarrage.
+  SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-
-  // Configuration de la barre de statut
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -32,29 +28,114 @@ void main() async {
     ),
   );
 
-  // Demander les permissions essentielles au démarrage
-  await _requestEssentialPermissions();
-
-  // Initialiser le service premium
-  await premiumService.initialize();
-
-  runApp(const MyApp());
+  // On affiche l'UI immédiatement. L'initialisation audio et les permissions
+  // sont faites ensuite : un `await` avant runApp() provoquait un splash infini
+  // (notamment la demande MANAGE_EXTERNAL_STORAGE qui attend un écran système).
+  runApp(const BootstrapApp());
 }
 
-Future<void> _requestEssentialPermissions() async {
-  try {
-    // Permissions pour les fichiers
-    await AndroidPermissionsService.requestAllPermissions();
+/// Écran de démarrage : initialise le moteur audio puis lance l'application.
+class BootstrapApp extends StatefulWidget {
+  const BootstrapApp({super.key});
 
-    // Permissions pour les notifications (Android 13+)
-    await AndroidPermissionsService.requestNotificationPermission();
-  } catch (e) {
-    print('Erreur lors de la demande de permissions: $e');
+  @override
+  State<BootstrapApp> createState() => _BootstrapAppState();
+}
+
+class _BootstrapAppState extends State<BootstrapApp> {
+  BookTuneAudioHandler? _audioHandler;
+
+  /// AudioService.init ne doit être appelé qu'une seule fois par processus :
+  /// on mémorise le Future pour survivre aux reconstructions d'activité.
+  static Future<BookTuneAudioHandler>? _audioInit;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    BookTuneAudioHandler handler;
+
+    try {
+      // AudioService.init ne doit jamais bloquer l'affichage : timeout + mode
+      // dégradé si le service Android ne répond pas.
+      handler = await (_audioInit ??=
+          AudioService.init<BookTuneAudioHandler>(
+        builder: () => BookTuneAudioHandler(),
+        config: const AudioServiceConfig(
+          androidNotificationChannelId: 'com.booktune.app.channel.audio',
+          androidNotificationChannelName: 'Lecture audio',
+          androidNotificationChannelDescription:
+              'Contrôles de lecture BookTune en arrière-plan',
+          androidNotificationIcon: 'drawable/ic_stat_booktune',
+          androidNotificationOngoing: false,
+          androidStopForegroundOnPause: false,
+        ),
+      )).timeout(const Duration(seconds: 8));
+    } catch (e, st) {
+      _audioInit = null;
+      debugPrint('AudioService.init a échoué, mode dégradé: $e\n$st');
+      handler = BookTuneAudioHandler();
+    }
+
+    if (!mounted) return;
+    setState(() => _audioHandler = handler);
+
+    // Permissions et préférences : APRÈS l'affichage de l'interface.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await AndroidPermissionsService.requestStartupPermissions();
+      } catch (e) {
+        debugPrint('Erreur permissions au démarrage: $e');
+      }
+
+      try {
+        await premiumService.initialize();
+      } catch (e) {
+        debugPrint('Erreur initialisation premium: $e');
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final handler = _audioHandler;
+
+    if (handler == null) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: _buildTheme(),
+        home: const Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: CircularProgressIndicator(color: Colors.blue),
+          ),
+        ),
+      );
+    }
+
+    return MyApp(audioHandler: handler);
   }
 }
 
+ThemeData _buildTheme() {
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: Colors.blue,
+      brightness: Brightness.dark,
+    ),
+    scaffoldBackgroundColor: Colors.black,
+  );
+}
+
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+  final BookTuneAudioHandler audioHandler;
+
+  const MyApp({Key? key, required this.audioHandler}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +149,7 @@ class MyApp extends StatelessWidget {
           create: (_) => DownloadService(),
         ),
         ChangeNotifierProvider(create: (_) => AudiobookProvider()),
-        ChangeNotifierProvider(create: (_) => PlayerProvider()),
+        ChangeNotifierProvider(create: (_) => PlayerProvider(audioHandler)),
         ChangeNotifierProvider(create: (_) => DownloadedBooksProvider()),
       ],
       child: Builder(
@@ -78,12 +159,8 @@ class MyApp extends StatelessWidget {
           final audiobookProvider = context.read<AudiobookProvider>();
           playerProvider.setAudiobookProvider(audiobookProvider);
 
-          // Initialiser les notifications modernes
-          NotificationService.setPlayerProvider(playerProvider);
-          NotificationService.initialize();
-
-          // Initialiser la gestion des conflits média
-          MediaConflictResolver.initialize();
+          // La notification média et la gestion du focus audio sont
+          // désormais assurées par AudioService + AudioSession.
 
           // Afficher le dialogue d'optimisation batterie si nécessaire
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -93,15 +170,7 @@ class MyApp extends StatelessWidget {
           return MaterialApp(
             title: 'Booktune',
             debugShowCheckedModeBanner: false,
-            theme: ThemeData(
-              useMaterial3: true,
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: Colors.blue,
-                brightness: Brightness.dark,
-              ),
-              scaffoldBackgroundColor: Colors.black,
-            ),
+            theme: _buildTheme(),
             home: const HomeScreen(),
           );
         },

@@ -22,7 +22,7 @@ void main() {
       // Test de clamping du volume
       expect(0.5.clamp(0.0, 1.0), 0.5);
       expect(1.5.clamp(0.0, 1.0), 1.0);
-      expect(-0.5.clamp(0.0, 1.0), 0.0);
+      expect((-0.5).clamp(0.0, 1.0), 0.0);
     });
 
     test('speed clamping works correctly', () {

@@ -13,6 +13,7 @@ dependencies:
   # Audio
   just_audio: ^0.9.42
   audio_service: ^0.18.12
+  audio_session: ^0.1.25
 
   # Notifications modernes et fiables
   flutter_local_notifications: ^17.2.2
@@ -35,6 +36,7 @@ dependencies:
   cupertino_icons: ^1.0.6
   
   # Utilitaires
+  shared_preferences: ^2.5.4
   uuid: ^4.2.2
   device_info_plus: ^9.1.1
   wakelock_plus: ^1.1.3

@@ -4,9 +4,8 @@ import '../models/audiobook.dart';
 import '../models/ambient_music.dart';
 import '../models/librivox_book.dart';
 import '../models/downloaded_book.dart';
-import '../services/audio_player_service.dart';
+import '../services/audio_handler.dart';
 import '../services/logging_service.dart';
-import '../services/media_notification_service.dart';
 import '../services/librivox_service.dart';
 import '../services/premium_service.dart';
 import 'audiobook_provider.dart';
@@ -14,7 +13,7 @@ import 'downloaded_books_provider.dart';
 import 'dart:async';
 
 class PlayerProvider with ChangeNotifier {
-  final AudioPlayerService _audioService = AudioPlayerService();
+  final BookTuneAudioHandler _audioService;
   AudiobookProvider? _audiobookProvider;
 
   Audiobook? _currentAudiobook;
@@ -104,27 +103,12 @@ class PlayerProvider with ChangeNotifier {
   String get sleepTimerLimitationMessage =>
       premiumService.getLimitationMessage('sleep_timer');
 
-  PlayerProvider() {
+  PlayerProvider(this._audioService) {
     _initListeners();
-  }
 
-  /// Affiche la notification de lecture en cours
-  void _showPlaybackNotification() {
-    if (_currentAudiobook != null) {
-      NotificationService.showPlaybackNotification(
-        _currentAudiobook!,
-        isPlaying: _isPlaying,
-      );
-    } else if (_currentLibrivoxBook != null &&
-        _currentLibrivoxChapterIndex >= 0) {
-      final chapterTitle =
-          _currentLibrivoxBook!.chapters[_currentLibrivoxChapterIndex].title;
-      NotificationService.showPlaybackNotificationFromLibrivox(
-        _currentLibrivoxBook!,
-        chapterTitle,
-        isPlaying: _isPlaying,
-      );
-    }
+    // Boutons "suivant/précédent" de la notification et du casque.
+    _audioService.onNext = playNextChapter;
+    _audioService.onPrevious = playPreviousChapter;
   }
 
   void _initListeners() {
@@ -142,15 +126,6 @@ class PlayerProvider with ChangeNotifier {
 
     _stateSubscription = _audioService.playerStateStream.listen((state) {
       _isPlaying = state.playing;
-
-      // Afficher/cacher la notification de lecture
-      if (_isPlaying &&
-          (_currentAudiobook != null || _currentLibrivoxBook != null)) {
-        _showPlaybackNotification();
-      } else {
-        NotificationService.hidePlaybackNotification();
-      }
-
       notifyListeners();
     });
 
@@ -165,6 +140,16 @@ class PlayerProvider with ChangeNotifier {
     });
   }
 
+  /// Convertit un chemin/URL de couverture en Uri utilisable par la
+  /// notification média.
+  Uri? _coverUri(String? path) {
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return Uri.tryParse(path);
+    }
+    return Uri.file(path);
+  }
+
   /// Charge et joue un livre audio
   Future<void> loadAndPlayAudiobook(Audiobook audiobook) async {
     try {
@@ -174,6 +159,10 @@ class PlayerProvider with ChangeNotifier {
       await _audioService.loadAudiobook(
         audiobook.filePath,
         isNetwork: audiobook.isNetwork,
+        title: audiobook.title,
+        artist: audiobook.author,
+        album: audiobook.title,
+        artUri: _coverUri(audiobook.coverArtPath),
       );
 
       // Reprendre à la dernière position pour les livres locaux
@@ -234,6 +223,7 @@ class PlayerProvider with ChangeNotifier {
       filePath: chapter.url,
       isNetwork: true,
       duration: chapter.duration.inSeconds,
+      coverArtPath: _currentLibrivoxBook!.coverUrl,
     );
     await loadAndPlayAudiobook(tempAudiobook);
 
@@ -584,7 +574,7 @@ class PlayerProvider with ChangeNotifier {
     _durationSubscription?.cancel();
     _stateSubscription?.cancel();
     _playerCompletedSubscription?.cancel();
-    _audioService.dispose();
+    // Le handler audio est possédé par AudioService : ne pas le disposer ici.
     super.dispose();
   }
 }
