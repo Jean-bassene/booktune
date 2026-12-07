@@ -1,0 +1,12 @@
+# Copier ce fichier en `android/key.properties` et remplir avec vos identifiants.
+# ⚠️ Ne JAMAIS commiter key.properties ni le fichier .jks (déjà dans .gitignore).
+#
+# Génération du keystore (une seule fois, à conserver à vie) :
+#   keytool -genkeypair -v -keystore android/app/upload-keystore.jks \
+#     -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 \
+#     -alias upload -dname "CN=BookTune, O=BookTune, C=DZ"
+
+storePassword=CHANGEME
+keyPassword=CHANGEME
+keyAlias=upload
+storeFile=upload-keystore.jks

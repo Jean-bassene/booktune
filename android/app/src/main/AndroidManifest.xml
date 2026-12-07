@@ -1,24 +1,30 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Permissions pour les notifications médias et gestion batterie -->
+    <!--
+      Permissions minimales nécessaires à la publication Play.
+
+      L'import de fichiers passe par le sélecteur système (Storage Access
+      Framework) : aucune permission de stockage n'est requise. Les fichiers
+      choisis sont copiés dans le stockage privé de l'application.
+
+      Volontairement ABSENTES (politique Google Play) :
+        - MANAGE_EXTERNAL_STORAGE / READ_MEDIA_AUDIO / READ|WRITE_EXTERNAL_STORAGE
+        - SYSTEM_ALERT_WINDOW (aucune superposition dans l'app)
+        - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (l'app ouvre l'écran système
+          d'exemption, ce qui ne nécessite pas la permission)
+    -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Support des fonctionnalités matérielles -->
     <uses-feature android:name="android.hardware.audio.output" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
-        android:label="Booktune"
+        android:label="BookTune"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
@@ -84,11 +90,6 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-
-        <!-- Configuration pour ignorer les optimisations batterie -->
-        <meta-data
-            android:name="android.content.pm.EXCLUDE_FROM_RECENTS"
-            android:value="false" />
     </application>
 
     <!-- Queries pour la visibilité des packages -->

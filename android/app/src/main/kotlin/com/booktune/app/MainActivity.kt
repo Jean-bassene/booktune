@@ -55,22 +55,17 @@ class MainActivity : AudioServiceActivity() {
     }
 
     /**
-     * Demande directement à l'utilisateur d'exempter l'app des optimisations
-     * de batterie (dialogue système).
+     * Ouvre l'écran système listant les apps exemptées d'optimisation batterie.
+     *
+     * On n'utilise plus ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS : ce
+     * dialogue exige la permission REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, qui
+     * est une permission sensible refusée par Google Play pour ce type d'app.
+     * L'utilisateur choisit lui-même Booktune dans la liste, sans permission.
      */
     private fun requestBatteryOptimizationExemption(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(intent)
-                true
-            } catch (e: Exception) {
-                e.printStackTrace()
-                openBatteryOptimizationSettings()
-                false
-            }
+            openBatteryOptimizationSettings()
+            true
         } else {
             true
         }

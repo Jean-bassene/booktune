@@ -22,55 +22,21 @@ class AndroidPermissionsService {
     }
   }
 
-  /// Demande toutes les permissions nécessaires pour Android
+  /// Vérifie/actualise les autorisations utiles à l'app.
+  ///
+  /// BookTune ne demande AUCUNE permission de stockage : l'import passe par le
+  /// sélecteur de fichiers système (SAF) et les fichiers sont copiés dans le
+  /// stockage privé de l'application. Seule la permission de notifications
+  /// (Android 13+) reste nécessaire pour afficher les contrôles média.
   static Future<Map<String, bool>> requestAllPermissions() async {
     final Map<String, bool> results = {};
 
     try {
-      // Permission de stockage (lecture/écriture legacy)
-      final storageStatus = await Permission.storage.request();
-      results['storage'] = storageStatus.isGranted;
-      results['storageWrite'] = storageStatus.isGranted; // Inclus dans storage
-
-      // Permission de notifications (Android 13+)
       final notificationStatus = await Permission.notification.request();
       results['notification'] = notificationStatus.isGranted;
-
-      // Permissions média (pour accéder aux fichiers audio)
-      if (await Permission.mediaLibrary.isGranted == false) {
-        final mediaStatus = await Permission.mediaLibrary.request();
-        results['mediaLibrary'] = mediaStatus.isGranted;
-      } else {
-        results['mediaLibrary'] = true;
-      }
-
-      // Permission d'accès aux fichiers audio (Android 13+)
-      if (await Permission.audio.isGranted == false) {
-        final audioStatus = await Permission.audio.request();
-        results['audio'] = audioStatus.isGranted;
-      } else {
-        results['audio'] = true;
-      }
-
-      // Permission d'accès aux fichiers (Android 13+)
-      if (await Permission.manageExternalStorage.isGranted == false) {
-        final manageStorageStatus =
-            await Permission.manageExternalStorage.request();
-        results['manageExternalStorage'] = manageStorageStatus.isGranted;
-      } else {
-        results['manageExternalStorage'] = true;
-      }
-
-      // Permission de superposition (overlay)
-      try {
-        results['systemAlertWindow'] =
-            await Permission.systemAlertWindow.isGranted;
-      } catch (e) {
-        results['systemAlertWindow'] = false;
-      }
     } catch (e) {
       print('Erreur lors de la demande de permissions: $e');
-      results['error'] = false;
+      results['notification'] = false;
     }
 
     return results;
@@ -116,11 +82,10 @@ class AndroidPermissionsService {
     }
   }
 
-  /// Vérifie si toutes les permissions essentielles sont accordées
+  /// Vérifie si les permissions essentielles sont accordées.
   static Future<bool> hasAllEssentialPermissions() async {
     final permissions = await requestAllPermissions();
-    return permissions['storage'] == true &&
-        permissions['notification'] == true;
+    return permissions['notification'] == true;
   }
 
   /// Affiche un guide pour optimiser les paramètres Android
@@ -140,9 +105,6 @@ Pour une expérience optimale avec les notifications :
 
 3. 🔊 Paramètres → Sons et vibrations → "Ne pas déranger"
    • Autoriser Booktune à sonner en mode silencieux
-
-4. 📂 Paramètres → Applications → Booktune → Stockage
-   • Autoriser l'accès aux fichiers multimédias
 
 Ces paramètres garantissent que :
 • Les notifications médias fonctionnent en arrière-plan

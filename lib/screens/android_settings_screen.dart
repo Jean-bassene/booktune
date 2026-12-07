@@ -148,29 +148,14 @@ class _AndroidSettingsScreenState extends State<AndroidSettingsScreen> {
           ),
           const SizedBox(height: 16),
           _buildPermissionItem(
-            'Stockage',
-            'Accès aux fichiers audio locaux',
-            _permissionsStatus['storage'] ?? false,
-          ),
-          _buildPermissionItem(
             'Notifications',
             'Affichage des contrôles média',
             _permissionsStatus['notification'] ?? false,
           ),
           _buildPermissionItem(
-            'Médias',
-            'Accès à la bibliothèque musicale',
-            _permissionsStatus['mediaLibrary'] ?? false,
-          ),
-          _buildPermissionItem(
-            'Musique et fichiers audio',
-            'Accès aux fichiers audio locaux',
-            _permissionsStatus['audio'] ?? false,
-          ),
-          _buildPermissionItem(
-            'Superposition aux autres apps',
-            'Affichage de contrôles flottants',
-            _permissionsStatus['systemAlertWindow'] ?? false,
+            'Fichiers audio',
+            'Import via le sélecteur système, sans permission supplémentaire',
+            true,
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
