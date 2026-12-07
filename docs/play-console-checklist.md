@@ -90,9 +90,9 @@ Textes prêts : `docs/play-store-listing.md`.
 
 - [ ] Créer l'app dans Play Console (nom : BookTune : livres audio)
 - [ ] Coller description courte et complète
-- [ ] Uploader icône 512×512 (sans transparence)
-- [ ] Uploader bannière 1024×500
-- [ ] Uploader 2 à 8 captures téléphone (5 recommandées)
+- [x] Icône 512×512 prête (`docs/store/icon-512.png`, sans transparence) → à uploader
+- [x] Bannière 1024×500 prête (`docs/store/feature-graphic-1024x500.png`) → à uploader
+- [x] 5 captures téléphone normalisées (`docs/store/screenshots/01-…` à `05-…`) → à uploader
 - [ ] Choisir la catégorie « Livres et références »
 - [ ] Remplir « Classification du contenu » (réponses dans le doc)
 - [ ] Remplir « Sécurité des données » → aucune collecte, aucun partage
