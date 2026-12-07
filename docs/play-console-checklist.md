@@ -18,7 +18,12 @@
 - [x] `key.properties` créé et ignoré par git
 - [x] `build.gradle.kts` lit la signature depuis `key.properties`
 - [x] `flutter analyze` sans erreur
-- [ ] AAB release construit et vérifié
+- [x] AAB release construit et vérifié
+  - fichier : `C:\Users\j1jea\Desktop\BookTune-v1.0.0.aab` (66,68 Mo)
+  - SHA-256 : `0FB51A12C8A659DBF148E5A71D4F491B99EED2B37E3B52589A86CD529BB345A9`
+  - signé avec `CN=BookTune` (valide jusqu'en 2054)
+  - `com.booktune.app`, version 1.0.0 (code 1), minSdk 24, targetSdk 36
+  - alignement 16 Ko vérifié : *Verification successful*
 
 ### Permissions finales
 
@@ -72,10 +77,8 @@ Copy-Item "C:\Users\j1jea\Desktop\BookTune-v2\android\key.properties" $dest
 Fichiers prêts : `docs/privacy.html` (version publiable) et `docs/privacy-policy.md` (source).
 
 - [x] Remplacer le nom du développeur et l'e-mail de contact (Jean Basséne / j1jeanjhon@gmail.com)
-- [ ] Publier la page en HTTPS public. Options :
-  - GitHub Pages du dépôt `booktune` (Settings → Pages → Source : `main` / dossier `/docs`) → `https://jean-bassene.github.io/booktune/privacy.html`
-  - ou Google Sites / Notion public / tout hébergement statique
-- [ ] Vérifier que l'URL s'ouvre **sans connexion** et sans bannière de connexion
+- [x] Publier la page en HTTPS public → **https://jean-bassene.github.io/booktune/privacy.html**
+- [x] Vérifier que l'URL s'ouvre sans connexion
 - [ ] Coller l'URL dans Play Console → Contenu de l'application → Politique de confidentialité
 - [ ] Coller la même URL dans le champ « Site web » de la fiche
 
