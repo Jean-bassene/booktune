@@ -2,8 +2,8 @@
 
 **Dernière mise à jour : 7 décembre 2026**
 
-BookTune (« l'application ») est un lecteur de livres audio édité par **[NOM DU DÉVELOPPEUR / NOM COMMERCIAL]** (« nous »).
-Contact : **[ADRESSE E-MAIL DE CONTACT]**
+BookTune (« l'application ») est un lecteur de livres audio édité par **Jean Basséne** (« nous »).
+Contact : **j1jeanjhon@gmail.com**
 
 Cette politique explique quelles données l'application traite, où elles sont stockées et quels sont vos droits.
 
@@ -87,7 +87,7 @@ Toute modification de cette politique sera publiée à cette adresse, avec une n
 
 Pour toute question relative à cette politique :
 
-**[ADRESSE E-MAIL DE CONTACT]**
+j1jeanjhon@gmail.com
 
 ---
 
@@ -95,7 +95,7 @@ Pour toute question relative à cette politique :
 
 **Last updated: December 7, 2026**
 
-BookTune is an audiobook player published by **[DEVELOPER / TRADE NAME]**. Contact: **[CONTACT EMAIL]**.
+BookTune is an audiobook player published by **Jean Basséne**. Contact: **j1jeanjhon@gmail.com**.
 
 **Summary:** BookTune requires no account and collects no personal data for advertising, analytics or commercial purposes. Your library, playback progress, favourites and settings stay on your device. We operate no server.
 
@@ -116,4 +116,4 @@ https://librivox.org/pages/privacy-policy/ and https://archive.org/about/terms.p
 
 **Security:** data remains in the Android app sandbox; network traffic uses HTTPS.
 
-**Contact:** **[CONTACT EMAIL]**
+**Contact:** **j1jeanjhon@gmail.com**

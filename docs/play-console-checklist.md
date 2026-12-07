@@ -71,7 +71,7 @@ Copy-Item "C:\Users\j1jea\Desktop\BookTune-v2\android\key.properties" $dest
 
 Fichiers prêts : `docs/privacy.html` (version publiable) et `docs/privacy-policy.md` (source).
 
-- [ ] Remplacer les deux marqueurs `[NOM DU DÉVELOPPEUR / NOM COMMERCIAL]` et `[ADRESSE E-MAIL DE CONTACT]`
+- [x] Remplacer le nom du développeur et l'e-mail de contact (Jean Basséne / j1jeanjhon@gmail.com)
 - [ ] Publier la page en HTTPS public. Options :
   - GitHub Pages du dépôt `booktune` (Settings → Pages → Source : `main` / dossier `/docs`) → `https://jean-bassene.github.io/booktune/privacy.html`
   - ou Google Sites / Notion public / tout hébergement statique

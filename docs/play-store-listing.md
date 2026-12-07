@@ -15,9 +15,9 @@ Textes prêts à copier/coller dans Play Console. À ajuster avant publication.
 | Contient des achats intégrés | Non (v1) |
 | Contient des publicités | Non (v1) |
 | Langue par défaut | Français (fr-FR) |
-| E-mail de contact | **[ADRESSE E-MAIL]** |
-| Site web | **[URL privacy.html]** |
-| Politique de confidentialité | **[URL privacy.html]** |
+| E-mail de contact | **j1jeanjhon@gmail.com** |
+| Site web | **https://jean-bassene.github.io/booktune/privacy.html** |
+| Politique de confidentialité | **https://jean-bassene.github.io/booktune/privacy.html** |
 
 > ⚠️ « BookTune » doit être vérifié avant publication : recherche Play Store + recherche de marque (INPI / EUIPO / USPTO). Si un conflit existe, prévoir un nom de repli (ex. « BookTune Audio »).
 
