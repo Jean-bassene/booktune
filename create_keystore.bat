@@ -44,7 +44,7 @@ echo ✅ Keytool trouvé: %KEYTOOL%
 echo.
 echo Création du keystore de production...
 
-%KEYTOOL% -genkeypair -v -keystore "android\app\keystore_production.jks" -alias booktune_release -keyalg RSA -keysize 2048 -validity 10000 -storepass BookTune2024Production -keypass BookTune2024Production -dname "CN=BookTune App, OU=BookTune, O=BookTune, L=Paris, ST=Ile-de-France, C=FR" -noprompt
+%KEYTOOL% -genkeypair -v -keystore "android\app\keystore_production.jks" -alias booktune_release -keyalg RSA -keysize 2048 -validity 10000 -storepass CHANGEZ_MOI -keypass CHANGEZ_MOI -dname "CN=BookTune App, OU=BookTune, O=BookTune, L=Paris, ST=Ile-de-France, C=FR" -noprompt
 
 if %errorlevel% equ 0 (
     echo.
@@ -54,7 +54,7 @@ if %errorlevel% equ 0 (
     echo.
     echo 📁 keystore_production.jks créé dans android/app/
     echo 🔑 Alias: booktune_release
-    echo 🔒 Password: BookTune2024Production
+    echo 🔒 Password: CHANGEZ_MOI
     echo.
     echo Prochaine étape: Générer l'APK avec flutter build apk --release
 ) else (

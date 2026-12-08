@@ -36,7 +36,7 @@ cd android\app
 REM Générer le keystore si inexistant
 if not exist "keystore.jks" (
     echo Génération du keystore...
-    keytool -genkeypair -v -keystore keystore.jks -alias booktune -keyalg RSA -keysize 2048 -validity 10000 -storepass booktune2024 -keypass booktune2024 -dname "CN=BookTune, OU=BookTune, O=BookTune, L=Paris, ST=Ile-de-France, C=FR"
+    keytool -genkeypair -v -keystore keystore.jks -alias booktune -keyalg RSA -keysize 2048 -validity 10000 -storepass CHANGEZ_MOI -keypass CHANGEZ_MOI -dname "CN=BookTune, OU=BookTune, O=BookTune, L=Paris, ST=Ile-de-France, C=FR"
     if %errorlevel% neq 0 (
         echo ❌ Erreur lors de la génération du keystore
         echo Assurez-vous que Java JDK est installé et keytool est dans le PATH
