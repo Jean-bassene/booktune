@@ -23,6 +23,36 @@ class LibrivoxBook {
     this.librivoxUrl,
   });
 
+  /// Nettoie un titre LibriVox brut.
+  ///
+  /// L'API renvoie des titres du type
+  /// « Histoires ou Contes du temps passé by Charles Perrault (1628 - 1703) »
+  /// ou « Count of Monte Cristo, The by Alexandre Dumas (1802 - 1870) ».
+  /// On ne garde que l'oeuvre, et on remet l'article en tete.
+  static String sanitizeTitle(String? raw) {
+    var title = (raw ?? '').trim();
+    if (title.isEmpty) return 'Sans titre';
+
+    // « <oeuvre> by <auteur> (<date> - <date>) »
+    final byAuthor = RegExp(
+      r'\s+by\s+[^()]+\(\s*\d{3,4}\s*[-–—]\s*\d{3,4}\s*\)\s*$',
+      caseSensitive: false,
+    );
+    title = title.replaceFirst(byAuthor, '').trim();
+
+    // « ..., The » -> « The ... » (convention LibriVox)
+    final trailingArticle = RegExp(r'^(.*),\s*(The|A|An)\s*$', caseSensitive: false);
+    final match = trailingArticle.firstMatch(title);
+    if (match != null) {
+      final article = match.group(2)![0].toUpperCase() + match.group(2)!.substring(1);
+      title = '$article ${match.group(1)!.trim()}';
+    }
+
+    // Ponctuation orpheline laissee par le decoupage
+    title = title.replaceAll(RegExp(r'[\s,;:.\-–—]+$'), '').trim();
+    return title.isEmpty ? (raw ?? '').trim() : title;
+  }
+
   /// Constructor for parsing search results from archive.org API
   factory LibrivoxBook.fromArchiveOrgJson(Map<String, dynamic> json) {
     String author = 'Unknown Author';
@@ -36,7 +66,7 @@ class LibrivoxBook {
 
     return LibrivoxBook(
       id: json['identifier'],
-      title: json['title'] ?? 'Untitled',
+      title: sanitizeTitle(json['title']?.toString()),
       author: author,
       description:
           json['description']?.toString() ?? 'No description available.',
@@ -114,7 +144,7 @@ class LibrivoxBook {
 
     return LibrivoxBook(
       id: archiveOrgIdentifier,
-      title: json['title'] ?? 'Untitled',
+      title: sanitizeTitle(json['title']?.toString()),
       author: author,
       description:
           json['description']?.toString() ?? 'No description available.',

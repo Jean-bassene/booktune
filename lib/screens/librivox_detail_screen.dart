@@ -135,7 +135,7 @@ class _LibrivoxDetailScreenState extends State<LibrivoxDetailScreen> {
           _buildHeader(),
           const SizedBox(height: 24),
           Text(
-            'Chapters',
+            'Chapitres',
             style: Theme.of(context)
                 .textTheme
                 .headlineSmall

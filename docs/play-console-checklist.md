@@ -20,10 +20,11 @@
 - [x] `flutter analyze` sans erreur
 - [x] AAB release construit et vérifié
   - fichier : `C:\Users\j1jea\Desktop\BookTune-v1.0.0.aab` (66,68 Mo)
-  - SHA-256 : `0FB51A12C8A659DBF148E5A71D4F491B99EED2B37E3B52589A86CD529BB345A9`
-  - signé avec `CN=BookTune` (valide jusqu'en 2054)
+  - SHA-256 : `1B3838FA4C93649AF82051778228B7B2D8DC4E2FBF4D53CB4B185E49BC22B7CD`
+  - signé avec `CN=BookTune` (valide jusqu'au 24/04/2054), `jarsigner` : *jar verified*
   - `com.booktune.app`, version 1.0.0 (code 1), minSdk 24, targetSdk 36
-  - alignement 16 Ko vérifié : *Verification successful*
+  - `bundletool validate` : bundle valide, module `base` complet
+  - reconstruction du 08/12/2026 : titres LibriVox nettoyés, « Chapitres », plus de « Chapter N: Chapter N »
 
 ### Permissions finales
 

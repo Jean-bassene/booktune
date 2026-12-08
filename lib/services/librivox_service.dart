@@ -443,15 +443,15 @@ class LibrivoxService {
       final count = urls.length;
       for (int i = 0; i < count; i++) {
         final url = urls[i];
-        final chapterTitle = i < titles.length ? titles[i] : 'Chapter ${i + 1}';
+        final rawTitle = i < titles.length ? titles[i] : '';
         final duration = i < durations.length ? durations[i] : '';
 
         // EXTRAIRE LE NUMÉRO RÉEL DU CHAPITRE depuis le titre
-        final trackNumber = _extractChapterNumber(chapterTitle, i + 1);
+        final trackNumber = _extractChapterNumber(rawTitle, i + 1);
 
         if (url.isNotEmpty) {
           chapters.add(LibrivoxChapter(
-            title: 'Chapter $trackNumber: $chapterTitle',
+            title: _formatChapterTitle(rawTitle, trackNumber),
             url: url,
             trackNumber: trackNumber,
             duration: _parseDuration(duration),
@@ -482,7 +482,7 @@ class LibrivoxService {
 
       final book = LibrivoxBook(
         id: bookId,
-        title: title,
+        title: LibrivoxBook.sanitizeTitle(title),
         author: author,
         description: description,
         language: language,
@@ -521,6 +521,36 @@ class LibrivoxService {
 
   String _stripHtmlTags(String html) {
     return html.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+  }
+
+  /// Met en forme le libellé d'un chapitre.
+  ///
+  /// LibriVox fournit des titres de section hétérogènes : « Chapter 1 »,
+  /// « 01 - Chapter 1 », « Le Petit Chaperon rouge »... On évite le doublon
+  /// « Chapter 1: Chapter 1 » et on reste en français.
+  String _formatChapterTitle(String rawTitle, int number) {
+    var title = rawTitle.trim();
+
+    // Numéro de piste en préfixe : « 01 - », « 01. », « 01) »
+    title = title.replaceFirst(RegExp(r'^0*\d+\s*[-–—.):]\s*'), '').trim();
+
+    if (title.isEmpty) return 'Chapitre $number';
+
+    // « Chapter 3 », « Chapitre 3 », « Chapter 3: » -> « Chapitre 3 »
+    final bareChapter =
+        RegExp(r'^(?:chapter|chapitre|chap\.?)\s*0*\d+\s*[:.\-–—]?\s*$', caseSensitive: false);
+    if (bareChapter.hasMatch(title)) return 'Chapitre $number';
+
+    // « Chapter 3: Le retour » -> « Chapitre 3 : Le retour »
+    final prefixed =
+        RegExp(r'^(?:chapter|chapitre|chap\.?)\s*([^::\-–—]+?)\s*[:–—-]\s*(.+)$', caseSensitive: false);
+    final match = prefixed.firstMatch(title);
+    if (match != null) {
+      return 'Chapitre ${match.group(1)!.trim()} : ${match.group(2)!.trim()}';
+    }
+
+    // Titre libre (ex. un conte) : on préfixe avec le numéro
+    return 'Chapitre $number : $title';
   }
 
   /// Extrait le numéro du chapitre depuis le titre
